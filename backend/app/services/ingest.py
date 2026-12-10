@@ -331,7 +331,7 @@ def run_history(ctx: Ctx) -> ModResult:
         names = s.scalars(select(SectorDaily.name).where(SectorDaily.trade_date == ctx.trade_date, SectorDaily.phase == ctx.phase, SectorDaily.sector_type == "industry")).all()
         latest = dict(s.execute(select(SectorDaily.name, func.max(SectorDaily.trade_date)).where(
             SectorDaily.sector_type == "industry", SectorDaily.phase == "close", SectorDaily.index_close.is_not(None)).group_by(SectorDaily.name)).all())
-    need_to = ctx.prev_date if ctx.phase == "intraday" else ctx.trade_date
+    need_to = ctx.prev_date  # 当日指数收盘价同花顺通常收盘后才入库，次日再补即可
     todo = [x for x in names if latest.get(x) is None or (need_to and latest[x] < need_to)]
     fails = 0
 

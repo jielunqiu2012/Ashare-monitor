@@ -69,7 +69,7 @@ def overview(date_: str | None = Query(None, alias="date")):
             ok, pr = es.pool_state(s, d, k)
             pools[k] = len(pr) if ok else None
         pool_reason = None if all(v is not None for v in pools.values()) else "部分涨跌停池未取到（供应商仅保留约 30 个交易日或接口失败）"
-        top = streak = None
+        streak = None
         ok, up = es.pool_state(s, d, "limit_up")
         if ok and up:
             mx = max((r.consecutive_days or 1) for r in up)

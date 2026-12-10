@@ -114,7 +114,7 @@ def etf_shares_szse() -> pd.DataFrame:
 
 def etf_history(code: str, exchange: str) -> pd.DataFrame:
     sym = f"{exchange.lower()}{code}"
-    raw = R.fetch("sina", f"fund_etf_hist_sina", lambda: _ak().fund_etf_hist_sina(symbol=sym), timeout=40, retries=2)
+    raw = R.fetch("sina", "fund_etf_hist_sina", lambda: _ak().fund_etf_hist_sina(symbol=sym), timeout=40, retries=2)
     P.require_columns(raw, ["date", "close", "amount"], "fund_etf_hist_sina")
     df = pd.DataFrame({"trade_date": pd.to_datetime(raw["date"]).dt.date, "close": P.to_num(raw["close"]), "amount": P.to_num(raw["amount"]), "volume": P.to_num(raw["volume"])})
     return df
