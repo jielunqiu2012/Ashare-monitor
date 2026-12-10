@@ -1,0 +1,125 @@
+name: a-share-monitor
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+x-backend: &backend
+  build: { context: ./backend, target: runtime }
+  image: a-share-monitor-backend:local
+  environment:
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-astock}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-astock}
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    TZ: Asia/Shanghai
+  networks: [data]
+  logging: *logging
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-astock}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 中设置 POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-astock}
+      TZ: Asia/Shanghai
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [data]
+    logging: *logging
+    restart: unless-stopped
+
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on: { postgres: { condition: service_healthy } }
+
+  backend:
+    <<: *backend
+    ports: ["127.0.0.1:${BACKEND_HOST_PORT:-8000}:8000"]
+    networks: [data, edge]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.worker.main"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://backend:8000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks: [data, edge]
+
+  frontend:
+    build: { context: ./frontend }
+    image: a-share-monitor-frontend:local
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:8000
+      TZ: Asia/Shanghai
+    ports: ["${FRONTEND_PORT:-3000}:3000"]
+    networks: [edge]
+    depends_on: { backend: { condition: service_healthy } }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging: *logging
+    restart: unless-stopped
+
+  redis:
+    profiles: [redis]
+    image: redis:7-alpine
+    networks: [data]
+    logging: *logging
+    restart: unless-stopped
+
+  backup:
+    profiles: [backup]
+    image: postgres:16-alpine
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-astock}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-astock}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    volumes:
+      - ./backups:/backups
+      - ./scripts/backup-loop.sh:/backup-loop.sh:ro
+    entrypoint: ["sh", "/backup-loop.sh"]
+    networks: [data]
+    depends_on: { postgres: { condition: service_healthy } }
+    logging: *logging
+    restart: unless-stopped
+
+  test:
+    profiles: [test]
+    build: { context: ./backend, target: test }
+    image: a-share-monitor-backend-test:local
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-astock}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-astock}
+    networks: [data]
+    depends_on: { postgres: { condition: service_healthy } }
+
+networks:
+  edge:
+  data:
+    internal: true
+
+volumes:
+  pgdata:

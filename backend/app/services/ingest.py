@@ -428,13 +428,22 @@ def run_etf(ctx: Ctx) -> ModResult:
             navrows = [{"code": r["code"], "nav_date": r["nav_date"], "unit_nav": float(r["unit_nav"]), "accum_nav": clean(r["accum_nav"]), "source": "eastmoney"} for r in nav.to_dict("records")]
             n += upsert(s, EtfNav, navrows, "uq_etf_nav_key", ["unit_nav", "accum_nav", "source"])
             latest = nav.sort_values("nav_date").groupby("code").tail(1).set_index("code")
+            # 折溢价必须用「净值日期当天」的收盘价，而不是今天的价格（否则会把当日涨跌误算成溢价）。
+            nds = {x for x in latest["nav_date"]}
+            px_at = {(c, dd): float(p) for c, dd, p in s.execute(select(EtfDaily.code, EtfDaily.trade_date, EtfDaily.price).where(
+                EtfDaily.trade_date.in_(nds), EtfDaily.phase == "close", EtfDaily.price.is_not(None)))}
             prem = []
-            for r in spot.to_dict("records"):
-                if r["code"] in latest.index and clean(r["price"]) and r["price"] > 0:
-                    lr = latest.loc[r["code"]]
-                    p = etf_ind.premium_pct(float(r["price"]), float(lr["unit_nav"]))
-                    prem.append({"trade_date": d, "phase": ph, "code": r["code"], "price": float(r["price"]), "nav": float(lr["unit_nav"]), "nav_date": lr["nav_date"],
-                                 "premium_pct": p, "source": "sina价格/eastmoney净值"})
+            for code, lr in latest.iterrows():
+                nd, unav = lr["nav_date"], float(lr["unit_nav"])
+                px = px_at.get((code, nd))
+                if px:
+                    p, srcname = etf_ind.premium_pct(px, unav), "etf_daily(净值日收盘价)/eastmoney净值"
+                else:
+                    vd = etf_ind.premium_from_vendor_discount(clean(lr.get("vendor_discount_pct")))
+                    if vd is None:
+                        continue
+                    p, px, srcname = vd, clean(lr.get("vendor_price")), "eastmoney供应商折价率(取反)"
+                prem.append({"trade_date": d, "phase": ph, "code": code, "price": px, "nav": unav, "nav_date": nd, "premium_pct": p, "source": srcname})
             n += upsert(s, EtfPremium, prem, "uq_etf_premium_key", ["price", "nav", "nav_date", "premium_pct", "source"])
         record(s, "etf", "partial" if notes else "ok", f"ETF {len(spot)} 只；" + "；".join(notes), n, trade_date=d, phase=ph)
         s.commit()

@@ -9,6 +9,7 @@
 cross_border_keywords: [纳指, 纳斯达克, 标普, 道琼斯, 恒生, 港股, 中概, 日经, 德国, 法国, 沙特, 东南亚, 印度, 越南, 亚太, 海外, 美国, 全球, H股, 恒指, 港中小, 港美, 中韩, 巴西]
 
 rules:
+  - {keywords: [日利, 货币, 现金, 添益, 快线, 华宝添益, 财富宝], category: bond, direction: 货币}
   - {keywords: [国债, 政金债, 地方债, 信用债, 可转债, 城投债, 公司债, 企业债, 短融, 利率债, 美元债, 债ETF], category: bond, direction: 债券}
   - {keywords: [黄金股], category: industry, direction: 黄金股, industry: [贵金属], concept: [黄金概念]}
   - {keywords: [黄金, 上海金], category: commodity, direction: 黄金}
